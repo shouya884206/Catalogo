@@ -1,0 +1,9 @@
+{
+  "name": "catalogo-sb-bundle",
+  "private": true,
+  "description": "Empaqueta el cliente de Supabase en www/fb.js (lo hace GitHub Actions)",
+  "dependencies": {
+    "esbuild": "^0.24.0",
+    "@supabase/supabase-js": "^2.45.0"
+  }
+}
