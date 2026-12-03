@@ -104,13 +104,14 @@ function ik(m){return m.id+'.'+(m.iv||0)}
 async function need(id){
   var m=S.imgs.find(function(x){return x.id===id});if(!m)return null;var k=ik(m);
   if(IM[k])return IM[k];
-  var d=await iget(k);
+  var d=await iget(k),red=!d;
   /* Foto HD: se baja directo de Supabase Storage (enlace público, rápido) y se guarda en el teléfono para verla sin internet */
   if(!d&&m.st&&S.sb){for(var w=0;!d&&w<2;w++){try{var rq=await fetch(S.sb+encodeURIComponent(id)+'_'+m.iv+'.jpg');if(rq.ok){var bl=await rq.blob();usoAdd(bl.size);d=await new Promise(function(ok){var fr=new FileReader();fr.onload=function(){ok(fr.result)};fr.onerror=function(){ok(null)};fr.readAsDataURL(bl)});if(d)iput(k,d)}}catch(e){}}}
   /* Fotos nítidas que todavía están en Google Drive (versión anterior) mientras Inventario las pasa a Supabase */
   if(!d&&m.hq&&!m.st&&S.fu){for(var u=0;!d&&u<2;u++){try{var rs=await fetch(S.fu,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({a:'get',id:id})}),j=await rs.json();if(j&&j.ok&&j.data){d='data:'+(j.mime||'image/jpeg')+';base64,'+j.data;iput(k,d)}}catch(e){}}}
   for(var t=0;!d&&cfg.k&&t<2;t++){try{await ensure();var r=await FBX.get('negocios/'+cfg.nid+'/pimg/'+id),x=r&&r.img;if(x){d=x;if(!m.hq)iput(k,d)}}catch(e){}}
-  if(d){IM[k]=d;document.querySelectorAll('img[data-i="'+id+'"]').forEach(function(e){e.src=d});if(PF)cgPintar()}
+  if(d){IM[k]=d;delete FALLO[k];if(red&&PF)PFNET++;document.querySelectorAll('img[data-i="'+id+'"]').forEach(function(e){e.src=d});if(PF)cgPintar()}
+  else FALLO[k]=(FALLO[k]||0)+1;
   return d;
 }
 /* Medidor de descargas: suma lo que se baja de Supabase y lo avisa cada 20 s (si no hay señal, queda guardado y se avisa después) */
@@ -120,20 +121,20 @@ async function usoEnviar(){if(!USO||!cfg.k||!navigator.onLine)return;var b=USO;t
 document.addEventListener('visibilitychange',function(){if(document.hidden)usoEnviar()});
 setTimeout(usoEnviar,8000);
 function hydrate(){document.querySelectorAll('img[data-i]').forEach(function(e){if(!e.getAttribute('src'))need(e.dataset.i)})}
-var PF=false,cgT=0;
+var PF=false,cgT=0,PFNET=0,FALLO={};
 function cgCuenta(){var n=0;S.imgs.forEach(function(m){if(IM[ik(m)])n++});return n}
 /* Indicador: imágenes que se están cargando; cuando ya están, se ven con la calidad con la que se subieron */
 function cgPintar(fin){
   var e=$('#cg');if(!e)return;var t=S.imgs.length,d=cgCuenta();clearTimeout(cgT);
-  if(!t||(d>=t&&!fin)){e.hidden=true;return}
+  if(!t||(d>=t&&!fin)||(!PFNET&&!fin)){e.hidden=true;return}
   if(d>=t){e.className='ok';e.innerHTML='<i></i>✓ Todas las imágenes cargadas';e.hidden=false;cgT=setTimeout(function(){e.hidden=true},3500);return}
   e.className=PF?'':'off';e.innerHTML='<i></i>'+(PF?'Cargando imágenes · ':'Imágenes por cargar · ')+d+' de '+t;e.hidden=false}
 var GEN=0;
-async function prefetch(){if(PF)return;PF=true;var g=GEN,d0=cgCuenta();cgPintar();try{for(var i=0;i<S.imgs.length&&g===GEN;i++){await need(S.imgs[i].id);if(i%3===0)cgPintar()}}finally{if(g===GEN){PF=false;cgPintar(cgCuenta()>d0)}}}
+async function prefetch(){if(PF)return;PF=true;PFNET=0;var g=GEN;cgPintar();try{for(var i=0;i<S.imgs.length&&g===GEN;i++){var m=S.imgs[i];if(IM[ik(m)]||(FALLO[ik(m)]||0)>=6)continue;await need(m.id);if(i%3===0)cgPintar()}}finally{if(g===GEN){var n=PFNET;PF=false;cgPintar(n>0)}}}
 /* Botón azul: cancela cualquier carga trabada, vuelve a pedir lo que falta y muestra cuántas quedan */
 var SYNC=false;
 async function syncAhora(){
-  if(SYNC)return;SYNC=true;GEN++;PF=false;pulling=false;var b=document.querySelectorAll('.syb');b.forEach(function(x){x.classList.add('spin')});
+  if(SYNC)return;SYNC=true;GEN++;PF=false;FALLO={};pulling=false;var b=document.querySelectorAll('.syb');b.forEach(function(x){x.classList.add('spin')});
   try{setSt('Sincronizando…');await pull();while(PF)await new Promise(function(r){setTimeout(r,300)});var f=S.imgs.length-cgCuenta();if(!f){setSt('Todo al día')}else{await prefetch();f=S.imgs.length-cgCuenta();setSt(f?('Faltan '+f+' imágenes: toque de nuevo el botón azul'):'Todo al día')}hydrate()}
   catch(e){setSt('Sin conexión: mostrando la última copia guardada')}
   finally{SYNC=false;b.forEach(function(x){x.classList.remove('spin')});setTimeout(function(){if(!SYNC)setSt('')},4000)}
@@ -189,6 +190,21 @@ function setSt(s){ST=s;var e=$('#st');if(e)e.textContent=s}
 var FB_CONFIG={url:'https://vhkpmbpzrtwelixnpfrz.supabase.co',key:'sb_publishable_rf8X0VuExV1VCnYvXR2DSw_Ik6ENXkW'};
 var FBREADY=null,UNSUB=null;
 function fbMsg(e){var c=(e&&e.code)||'';if(/invalid-credential|wrong-password|user-not-found/.test(c))return 'Acceso al catálogo anulado. Pide un archivo nuevo al administrador.';if(/permission-denied/.test(c))return 'Acceso al catálogo vencido o anulado. Pide un archivo nuevo al administrador.';if(/network|unavailable/.test(c))return 'Sin conexión: mostrando la última copia guardada';return (e&&e.message)||String(e)}
+function errSesion(e){return /permission-denied/.test((e&&e.code)||'')}
+/* Sesión vencida (tablet dormida, app reiniciada o actualizada): se renueva sola y se vuelve a conectar.
+   Solo si el acceso de verdad fue anulado (crearon un QR nuevo) se muestra el aviso. */
+var RECON=null;
+function reconectar(){
+  if(RECON)return RECON;
+  RECON=(async function(){
+    await ensure();
+    try{await FBX.refresh()}catch(e){await FBX.signOut();FBREADY=Promise.resolve().then(login);await FBREADY}
+    if(UNSUB){try{UNSUB()}catch(e){}UNSUB=null}
+    ESC=false;escuchar();return true;
+  })();
+  RECON.catch(function(){}).then(function(){setTimeout(function(){RECON=null},5000)});
+  return RECON;
+}
 function ensure(){
   if(!window.FBX)return Promise.reject(new Error('Falta el componente de Supabase'));
   FBX.init(FB_CONFIG);
@@ -207,11 +223,16 @@ function aplicar(d){
   S=n;sv('Sv',S);if(ch){refresh();prefetch()}
 }
 /* Escucha la hoja del catálogo: cualquier cambio de precio o existencia llega al instante */
+var ESC=false;
 async function escuchar(){
-  if(UNSUB||!cfg.k)return;
+  if(UNSUB||ESC||!cfg.k)return;ESC=true;setTimeout(function(){ESC=false},8000);
   /* La hoja es grande: si el aviso llega sin contenido, se descarga completa en ese momento */
-  try{await ensure();UNSUB=FBX.listenDoc('negocios/'+cfg.nid+'/meta/catalogo',function(d){setSt('');if(d&&Array.isArray(d.imgs))aplicar(d);else pedir()},function(e){UNSUB=null;setSt(fbMsg(e))})}
-  catch(e){setSt(fbMsg(e))}
+  try{await ensure();var me=FBX.listenDoc('negocios/'+cfg.nid+'/meta/catalogo',function(d){setSt('');if(d&&Array.isArray(d.imgs))aplicar(d);else pedir()},function(e){
+      /* el aviso en vivo se cayó: se cierra y se vuelve a abrir solo (antes quedaba muerto hasta tocar el botón azul) */
+      if(UNSUB===me){UNSUB=null}try{me&&me()}catch(x){}
+      if(errSesion(e))reconectar().then(pull).catch(function(e2){setSt(fbMsg(e2))});
+      else setTimeout(escuchar,5000)});UNSUB=me;ESC=false}
+  catch(e){ESC=false;if(errSesion(e))reconectar().then(pull).catch(function(e2){setSt(fbMsg(e2))});else setSt(fbMsg(e))}
 }
 var pulling=false,pedT=0,ultPull=0;
 function pedir(){clearTimeout(pedT);pedT=setTimeout(pull,400)}
@@ -220,8 +241,10 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden&&Dat
 async function pull(){
   if(!cfg.k||pulling)return;pulling=true;
   ultPull=Date.now();
-  try{await ensure();escuchar();var d=await FBX.get('negocios/'+cfg.nid+'/meta/catalogo');if(d){aplicar(d);setSt('')}else setSt('El inventario todavía no ha publicado el catálogo')}
-  catch(e){setSt(fbMsg(e))}
+    try{for(var t=0;t<2;t++){
+    try{await ensure();escuchar();var d=await FBX.get('negocios/'+cfg.nid+'/meta/catalogo');if(d){aplicar(d);setSt('')}else setSt('El inventario todavía no ha publicado el catálogo');break}
+    catch(e){if(t===0&&errSesion(e)){try{await reconectar();continue}catch(e2){setSt(fbMsg(e2));break}}setSt(fbMsg(e));break}
+  }}
   finally{pulling=false}
 }
 function b64u(x){return Uint8Array.from(atob(x.replace(/-/g,'+').replace(/_/g,'/')),function(c){return c.charCodeAt(0)})}
@@ -329,11 +352,13 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden)pull
 setInterval(function(){if(!document.hidden&&!UNSUB)pull()},30000);
 /* Respaldo para tablets viejas (si el aviso en vivo no llega): cada 10 s se revisa solo la hora del último cambio
    de la hoja del catálogo (dato muy pequeño) y, si cambió, se baja la hoja con las existencias nuevas. */
-var LSU=null,suBusy=false;
+var LSU=null,suBusy=false,REINT=0;
 setInterval(async function(){
   if(document.hidden||!cfg.k||pulling||suBusy||!window.FBX||!FBX.su)return;suBusy=true;
-  try{await ensure();var x=await FBX.su('negocios/'+cfg.nid+'/meta/catalogo');if(x&&x!==LSU){var primera=LSU===null;LSU=x;if(!primera||!S.imgs||!S.imgs.length)pull()}}
-  catch(e){}finally{suBusy=false}
+  try{await ensure();var x=await FBX.su('negocios/'+cfg.nid+'/meta/catalogo');if(x&&x!==LSU){var primera=LSU===null;LSU=x;if(!primera||!S.imgs||!S.imgs.length)pull()}
+    /* fotos que no se pudieron bajar (p. ej. todavía no estaban subidas): se reintentan solas */
+    else if(!PF&&!SYNC&&S.imgs&&cgCuenta()<S.imgs.length&&Date.now()-REINT>20000){REINT=Date.now();prefetch()}}
+  catch(e){if(errSesion(e))reconectar().catch(function(e2){setSt(fbMsg(e2))})}finally{suBusy=false}
 },10000);
 home();pull();
 </script>

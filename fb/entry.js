@@ -70,6 +70,12 @@ window.FBX = {
     if (data.user.identities && !data.user.identities.length) { const x = new Error('Ese usuario ya existe'); x.code = 'auth/email-already-in-use'; throw x; }
     sess = data.session; cur = data.user.id; return cur;
   },
+  /* Renueva la sesión (el Catálogo la usa cuando Supabase dice «sesión expirada», p. ej. después de dormir la tablet) */
+  async refresh() {
+    const { data, error } = await sb.auth.refreshSession();
+    if (error || !data || !data.session) throw err(error || new Error('permission-denied: sin sesión'));
+    sess = data.session; cur = sess.user ? sess.user.id : ''; try { sb.realtime.setAuth(sess.access_token); } catch (e) { } return cur;
+  },
   async signOut() { try { await sb.auth.signOut(); } catch (e) { } sess = null; cur = ''; },
   async changePass(pass) { const { error } = await sb.auth.updateUser({ password: pass }); if (error) throw err(error); },
   /* Crea la cuenta de un empleado sin cerrar la sesión del administrador (cliente aparte, sin guardar sesión) */
